@@ -1,0 +1,25 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Julia
+julia/Manifest.toml
+
+# VS Code
+.vscode/
+
+# Local data
+datasets/private/
+*.db
+*.sqlite
+*.sqlite3
+
+# Heavy models
+models/*.pt
+models/*.pth
+
+# System
+.DS_Store
+Thumbs.db
