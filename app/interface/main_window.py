@@ -1,4 +1,4 @@
-from PySide6.QtCore import Qt
+
 from PySide6.QtGui import QColor, QPainter, QPen, QFont
 from PySide6.QtWidgets import (
     QFrame,
@@ -7,13 +7,15 @@ from PySide6.QtWidgets import (
     QMainWindow,
     QVBoxLayout,
     QWidget,
+    QPushButton,
+    QFileDialog,
+    QMessageBox,
 )
 
 
 GREEN = "#91C99A"
 DIM_GREEN = "#527B5B"
 DARK_GREEN = "#294532"
-BACKGROUND = "#071009"
 
 
 class RadarDisplay(QWidget):
@@ -22,6 +24,8 @@ class RadarDisplay(QWidget):
         self.setMinimumSize(420, 420)
 
     def paintEvent(self, event):
+        import math
+
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
 
@@ -34,10 +38,7 @@ class RadarDisplay(QWidget):
         for fraction in (0.2, 0.4, 0.6, 0.8, 1.0):
             r = radius * fraction
             painter.drawEllipse(
-                int(cx - r),
-                int(cy - r),
-                int(r * 2),
-                int(r * 2),
+                int(cx - r), int(cy - r), int(r * 2), int(r * 2)
             )
 
         painter.drawLine(
@@ -52,30 +53,20 @@ class RadarDisplay(QWidget):
         painter.setPen(QPen(QColor(DIM_GREEN), 1))
 
         for angle in range(0, 360, 5):
-            import math
-
             radians = math.radians(angle)
             inner = radius - (9 if angle % 15 == 0 else 4)
-            outer = radius
 
             x1 = cx + inner * math.cos(radians)
             y1 = cy + inner * math.sin(radians)
-            x2 = cx + outer * math.cos(radians)
-            y2 = cy + outer * math.sin(radians)
+            x2 = cx + radius * math.cos(radians)
+            y2 = cy + radius * math.sin(radians)
 
             painter.drawLine(int(x1), int(y1), int(x2), int(y2))
 
         painter.setPen(QPen(QColor(GREEN), 1))
-
-        painter.drawEllipse(
-            int(cx - 13), int(cy - 13), 26, 26
-        )
-        painter.drawLine(
-            int(cx - 20), int(cy), int(cx + 20), int(cy)
-        )
-        painter.drawLine(
-            int(cx), int(cy - 20), int(cx), int(cy + 20)
-        )
+        painter.drawEllipse(int(cx - 13), int(cy - 13), 26, 26)
+        painter.drawLine(int(cx - 20), int(cy), int(cx + 20), int(cy))
+        painter.drawLine(int(cx), int(cy - 20), int(cx), int(cy + 20))
 
         painter.setFont(QFont("Monospace", 8))
         painter.setPen(QColor(DIM_GREEN))
@@ -121,8 +112,13 @@ class DataPanel(QFrame):
 
 
 class MainWindow(QMainWindow):
-    def __init__(self):
+    def __init__(self, application_services, system_state):
         super().__init__()
+
+        self.application_services = application_services
+        self.system_state = system_state
+        self.module_status_labels = {}
+        self.event_labels = []
 
         self.setWindowTitle("OPENSKY SENTINEL // MONITORING SYSTEM")
         self.setMinimumSize(1100, 720)
@@ -179,9 +175,29 @@ class MainWindow(QMainWindow):
                 color: #82A88A;
                 font-size: 9px;
             }
+
+            QPushButton {
+                background-color: #102417;
+                color: #A6D5AC;
+                border: 1px solid #527B5B;
+                padding: 9px 16px;
+                font-weight: bold;
+                font-size: 10px;
+            }
+
+            QPushButton:hover {
+                background-color: #1B3824;
+                border: 1px solid #91C99A;
+            }
+
+            QPushButton:pressed {
+                background-color: #294532;
+            }
         """)
 
         self.build_interface()
+        self.refresh_module_status()
+        self.refresh_event_log()
 
     def build_interface(self):
         root = QWidget()
@@ -189,8 +205,7 @@ class MainWindow(QMainWindow):
         main_layout.setContentsMargins(14, 12, 14, 12)
         main_layout.setSpacing(10)
 
-        header = self.create_header()
-        main_layout.addWidget(header)
+        main_layout.addWidget(self.create_header())
 
         separator = QFrame()
         separator.setFrameShape(QFrame.Shape.HLine)
@@ -198,7 +213,6 @@ class MainWindow(QMainWindow):
         main_layout.addWidget(separator)
 
         main_layout.addLayout(self.create_main_area(), 1)
-
         main_layout.addWidget(self.create_footer())
 
         self.setCentralWidget(root)
@@ -213,15 +227,13 @@ class MainWindow(QMainWindow):
         title = QLabel("OPENSKY SENTINEL")
         title.setObjectName("header")
 
-        subtitle = QLabel(
-            "AERIAL OBSERVATION AND RESEARCH SYSTEM"
-        )
+        subtitle = QLabel("AERIAL OBSERVATION AND RESEARCH SYSTEM")
         subtitle.setObjectName("dim")
 
         identity.addWidget(title)
         identity.addWidget(subtitle)
 
-        status = QLabel("● SYSTEM INITIALIZED")
+        status = QLabel("● SYSTEM OPERATIONAL")
         status.setObjectName("status")
 
         layout.addLayout(identity)
@@ -230,46 +242,80 @@ class MainWindow(QMainWindow):
 
         return header
 
+    def create_left_panel(self):
+        panel = QFrame()
+        panel.setObjectName("dataPanel")
+        panel.setFixedWidth(190)
+
+        layout = QVBoxLayout(panel)
+        layout.setContentsMargins(12, 10, 12, 10)
+        layout.setSpacing(8)
+
+        heading = QLabel("SYSTEM INFORMATION")
+        heading.setObjectName("panelHeading")
+        layout.addWidget(heading)
+
+        for line in (
+            "SYSTEM: OPENSKY",
+            "MODE: LOCAL",
+            "ENVIRONMENT: RESEARCH",
+            "SENSORS: 00",
+            "",
+            "MODULE STATUS",
+            "----------------",
+        ):
+            label = QLabel(line)
+            label.setObjectName("dataText")
+            layout.addWidget(label)
+
+        module_names = {
+            "computer_vision": "COMPUTER VISION",
+            "machine_learning": "MACHINE LEARNING",
+            "data_analysis": "DATA ANALYSIS",
+            "signal_processing": "SIGNAL PROCESSING",
+        }
+
+        for key, display_name in module_names.items():
+            name_label = QLabel(display_name)
+            name_label.setObjectName("dataText")
+
+            status_label = QLabel("STANDBY")
+            status_label.setObjectName("status")
+
+            layout.addWidget(name_label)
+            layout.addWidget(status_label)
+
+            self.module_status_labels[key] = status_label
+
+        layout.addStretch()
+        return panel
+
     def create_main_area(self):
         layout = QHBoxLayout()
         layout.setSpacing(10)
 
-        left_panel = DataPanel(
-            "SYSTEM INFORMATION",
-            [
-                "SYSTEM: OPENSKY",
-                "MODE: LOCAL",
-                "ENVIRONMENT: RESEARCH",
-                "SENSORS: 00",
-                "EVENTS: 000",
-                "",
-                "MODULE STATUS",
-                "----------------",
-                "COMPUTER VISION",
-                "INITIALIZED",
-                "",
-                "DATA ANALYSIS",
-                "STANDBY",
-                "",
-                "SIGNAL PROCESSING",
-                "STANDBY",
-            ],
-        )
-
-        left_panel.setFixedWidth(190)
+        left_panel = self.create_left_panel()
 
         radar_panel = QFrame()
         radar_panel.setObjectName("dataPanel")
 
         radar_layout = QVBoxLayout(radar_panel)
         radar_layout.setContentsMargins(12, 10, 12, 10)
-        radar_layout.setSpacing(4)
+        radar_layout.setSpacing(8)
+
+        top_bar = QHBoxLayout()
 
         radar_heading = QLabel("PRIMARY MONITORING DISPLAY")
         radar_heading.setObjectName("panelHeading")
 
-        radar_layout.addWidget(radar_heading)
+        load_button = QPushButton("LOAD BASE")
+        load_button.clicked.connect(self.load_dataset)
 
+        top_bar.addWidget(radar_heading)
+        top_bar.addStretch()
+        top_bar.addWidget(load_button)
+
+        radar_layout.addLayout(top_bar)
         radar_layout.addWidget(RadarDisplay(), 1)
 
         right_panel = DataPanel(
@@ -283,16 +329,14 @@ class MainWindow(QMainWindow):
                 "",
                 "DATA PROCESSING",
                 "----------------",
-                "INPUT: NONE",
-                "OUTPUT: NONE",
+                "INPUT: USER SELECTED CSV",
+                "OUTPUT: ANALYSIS REPORT",
                 "",
                 "OBSERVATION",
                 "----------------",
-                "NO ACTIVE EVENTS",
-                "NO SENSOR DATA",
+                "NO LIVE SENSOR DATA",
             ],
         )
-
         right_panel.setFixedWidth(190)
 
         layout.addWidget(left_panel)
@@ -311,23 +355,106 @@ class MainWindow(QMainWindow):
 
         heading = QLabel("SYSTEM EVENT LOG")
         heading.setObjectName("panelHeading")
-
-        log1 = QLabel(
-            "[SYSTEM] OpenSky Sentinel interface initialized."
-        )
-        log2 = QLabel(
-            "[SYSTEM] Local research environment active."
-        )
-        log3 = QLabel(
-            "[SENSOR] No sensor connection established."
-        )
-
-        for label in (log1, log2, log3):
-            label.setObjectName("log")
-
         layout.addWidget(heading)
-        layout.addWidget(log1)
-        layout.addWidget(log2)
-        layout.addWidget(log3)
+
+        for _ in range(4):
+            label = QLabel("")
+            label.setObjectName("log")
+            layout.addWidget(label)
+            self.event_labels.append(label)
 
         return footer
+
+    def load_dataset(self):
+        file_path, _ = QFileDialog.getOpenFileName(
+            self,
+            "Select research dataset",
+            "",
+            "CSV files (*.csv)",
+        )
+
+        if not file_path:
+            return
+
+        try:
+            report = self.application_services.analyze_dataset(file_path)
+
+            self.refresh_module_status()
+            self.refresh_event_log()
+
+            self.show_analysis_report(report)
+
+        except Exception as error:
+            self.refresh_module_status()
+            self.refresh_event_log()
+
+            QMessageBox.critical(
+                self,
+                "DATA ANALYSIS ERROR",
+                f"The selected dataset could not be analyzed.\n\n{error}",
+            )
+
+    def show_analysis_report(self, report):
+        lines = [
+            f"FILE: {report['file']}",
+            f"TOTAL ROWS: {report['total_rows']}",
+            f"TOTAL COLUMNS: {report['total_columns']}",
+            "",
+            "COLUMN DETAILS",
+            "------------------------------",
+        ]
+
+        for column, details in report["columns"].items():
+            lines.append(f"\n[{column}]")
+            lines.append(
+                f"MISSING VALUES: {details['missing_values']}"
+            )
+
+            if details["numeric"]:
+                lines.append(
+                    f"NUMERIC VALUES: {details['numeric_count']}"
+                )
+                lines.append(
+                    f"MINIMUM: {details['minimum']:.2f}"
+                )
+                lines.append(
+                    f"MAXIMUM: {details['maximum']:.2f}"
+                )
+                lines.append(
+                    f"MEAN: {details['mean']:.2f}"
+                )
+            else:
+                lines.append("TYPE: NON-NUMERIC")
+
+        message = QMessageBox(self)
+        message.setWindowTitle("DATASET ANALYSIS REPORT")
+        message.setIcon(QMessageBox.Icon.Information)
+        message.setText("\n".join(lines))
+        message.setStandardButtons(QMessageBox.StandardButton.NoButton)
+
+        ok_button = message.addButton(
+            "OK",
+            QMessageBox.ButtonRole.AcceptRole,
+        )
+
+        message.setDefaultButton(ok_button)
+        message.exec()
+
+    def refresh_module_status(self):
+        for module_name, label in self.module_status_labels.items():
+            status = self.system_state.get_module_status(module_name)
+            label.setText(status.value)
+
+    def refresh_event_log(self):
+        events = self.system_state.get_events()[-4:]
+
+        for index, label in enumerate(self.event_labels):
+            if index < len(events):
+                event = events[index]
+                timestamp = event.timestamp.split("T")[-1]
+
+                label.setText(
+                    f"[{timestamp}] [{event.source}] {event.message}"
+                )
+            else:
+                label.setText("")
