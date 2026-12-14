@@ -29,7 +29,7 @@ class DatasetAnalyzer:
 
         return reader.fieldnames, rows
 
-    def analyze(self):
+    def analyze_with_numeric_values(self):
         columns, rows = self.load_dataset()
 
         report = {
@@ -38,6 +38,8 @@ class DatasetAnalyzer:
             "total_columns": len(columns),
             "columns": {},
         }
+
+        numeric_values = {}
 
         for column in columns:
             values = [
@@ -50,30 +52,41 @@ class DatasetAnalyzer:
                 if value is None or not value.strip()
             )
 
-            numeric_values = []
+            column_numeric_values = []
 
             for value in values:
                 if value is None or not value.strip():
                     continue
 
                 try:
-                    numeric_values.append(float(value))
+                    column_numeric_values.append(float(value))
                 except ValueError:
                     continue
 
+            is_numeric = bool(column_numeric_values)
+
             column_report = {
                 "missing_values": missing,
-                "numeric": bool(numeric_values),
+                "numeric": is_numeric,
             }
 
-            if numeric_values:
+            if is_numeric:
                 column_report.update({
-                    "numeric_count": len(numeric_values),
-                    "minimum": min(numeric_values),
-                    "maximum": max(numeric_values),
-                    "mean": sum(numeric_values) / len(numeric_values),
+                    "numeric_count": len(column_numeric_values),
+                    "minimum": min(column_numeric_values),
+                    "maximum": max(column_numeric_values),
+                    "mean": (
+                        sum(column_numeric_values)
+                        / len(column_numeric_values)
+                    ),
                 })
+
+                numeric_values[column] = column_numeric_values
 
             report["columns"][column] = column_report
 
+        return report, numeric_values
+
+    def analyze(self):
+        report, _ = self.analyze_with_numeric_values()
         return report

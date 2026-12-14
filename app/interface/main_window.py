@@ -400,7 +400,7 @@ class MainWindow(QMainWindow):
             f"TOTAL ROWS: {report['total_rows']}",
             f"TOTAL COLUMNS: {report['total_columns']}",
             "",
-            "COLUMN DETAILS",
+            "PYTHON DATA ANALYSIS",
             "------------------------------",
         ]
 
@@ -425,6 +425,26 @@ class MainWindow(QMainWindow):
                 )
             else:
                 lines.append("TYPE: NON-NUMERIC")
+
+        lines.extend([
+            "",
+            "JULIA NUMERICAL ANALYSIS",
+            "------------------------------",
+        ])
+
+        numerical_analysis = report.get(
+            "numerical_analysis",
+            {},
+        )
+
+        for column, results in numerical_analysis.items():
+            lines.append(f"\n[{column}]")
+            lines.append(f"COUNT: {results['count']}")
+            lines.append(f"MEDIAN: {results['median']:.2f}")
+            lines.append(
+                "STANDARD DEVIATION: "
+                f"{results['standard_deviation']:.4f}"
+            )
 
         message = QMessageBox(self)
         message.setWindowTitle("DATASET ANALYSIS REPORT")

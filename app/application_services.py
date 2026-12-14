@@ -1,11 +1,13 @@
 
 from app.core.system_state import EventLevel, ModuleStatus
 from app.modules.data_analysis import DatasetAnalyzer
+from app.services.julia_bridge import JuliaBridge
 
 
 class ApplicationServices:
     def __init__(self, system_state):
         self.system_state = system_state
+        self.julia_bridge = JuliaBridge()
 
     def analyze_dataset(self, file_path):
         self.system_state.set_module_status(
@@ -21,7 +23,17 @@ class ApplicationServices:
 
         try:
             analyzer = DatasetAnalyzer(file_path)
-            report = analyzer.analyze()
+
+            report, numeric_values = (
+                analyzer.analyze_with_numeric_values()
+            )
+
+            report["numerical_analysis"] = {}
+
+            for column_name, values in numeric_values.items():
+                report["numerical_analysis"][column_name] = (
+                    self.julia_bridge.analyze_values(values)
+                )
 
             self.system_state.set_module_status(
                 "data_analysis",
