@@ -22,12 +22,14 @@ class DatasetAnalyzer:
             newline="",
         ) as file:
             reader = csv.DictReader(file)
+
+            if not reader.fieldnames:
+                raise ValueError("The CSV file has no header.")
+
+            columns = reader.fieldnames
             rows = list(reader)
 
-        if not reader.fieldnames:
-            raise ValueError("The CSV file has no header.")
-
-        return reader.fieldnames, rows
+        return columns, rows
 
     def analyze_with_numeric_values(self):
         columns, rows = self.load_dataset()

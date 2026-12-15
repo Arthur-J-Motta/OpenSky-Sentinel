@@ -180,9 +180,9 @@ class MainWindow(QMainWindow):
                 background-color: #102417;
                 color: #A6D5AC;
                 border: 1px solid #527B5B;
-                padding: 9px 16px;
+                padding: 9px 12px;
                 font-weight: bold;
-                font-size: 10px;
+                font-size: 9px;
             }
 
             QPushButton:hover {
@@ -308,12 +308,20 @@ class MainWindow(QMainWindow):
         radar_heading = QLabel("PRIMARY MONITORING DISPLAY")
         radar_heading.setObjectName("panelHeading")
 
-        load_button = QPushButton("LOAD BASE")
-        load_button.clicked.connect(self.load_dataset)
+        load_dataset_button = QPushButton("LOAD BASE")
+        load_dataset_button.clicked.connect(self.load_dataset)
+
+        load_image_button = QPushButton("LOAD IMAGE")
+        load_image_button.clicked.connect(self.load_image)
+
+        load_audio_button = QPushButton("LOAD AUDIO")
+        load_audio_button.clicked.connect(self.load_audio)
 
         top_bar.addWidget(radar_heading)
         top_bar.addStretch()
-        top_bar.addWidget(load_button)
+        top_bar.addWidget(load_dataset_button)
+        top_bar.addWidget(load_image_button)
+        top_bar.addWidget(load_audio_button)
 
         radar_layout.addLayout(top_bar)
         radar_layout.addWidget(RadarDisplay(), 1)
@@ -325,11 +333,11 @@ class MainWindow(QMainWindow):
                 "----------------",
                 "APPLICATION: ACTIVE",
                 "CONNECTION: LOCAL",
-                "SENSOR INPUT: NONE",
+                "SENSOR INPUT: FILE",
                 "",
                 "DATA PROCESSING",
                 "----------------",
-                "INPUT: USER SELECTED CSV",
+                "INPUT: USER SELECTED FILE",
                 "OUTPUT: ANALYSIS REPORT",
                 "",
                 "OBSERVATION",
@@ -393,6 +401,90 @@ class MainWindow(QMainWindow):
                 "DATA ANALYSIS ERROR",
                 f"The selected dataset could not be analyzed.\n\n{error}",
             )
+
+    def load_image(self):
+        file_path, _ = QFileDialog.getOpenFileName(
+            self,
+            "Select research image",
+            "",
+            "Image files (*.png *.jpg *.jpeg *.bmp *.tiff *.webp)",
+        )
+
+        if not file_path:
+            return
+
+        try:
+            report = self.application_services.analyze_image(file_path)
+
+            self.refresh_module_status()
+            self.refresh_event_log()
+
+            self.show_media_report(
+                "IMAGE ANALYSIS REPORT",
+                report,
+            )
+
+        except Exception as error:
+            self.refresh_module_status()
+            self.refresh_event_log()
+
+            QMessageBox.critical(
+                self,
+                "IMAGE ANALYSIS ERROR",
+                f"The selected image could not be analyzed.\n\n{error}",
+            )
+
+    def load_audio(self):
+        file_path, _ = QFileDialog.getOpenFileName(
+            self,
+            "Select research audio",
+            "",
+            "Audio files (*.wav *.mp3 *.flac *.ogg *.m4a)",
+        )
+
+        if not file_path:
+            return
+
+        try:
+            report = self.application_services.analyze_audio(file_path)
+
+            self.refresh_module_status()
+            self.refresh_event_log()
+
+            self.show_media_report(
+                "AUDIO ANALYSIS REPORT",
+                report,
+            )
+
+        except Exception as error:
+            self.refresh_module_status()
+            self.refresh_event_log()
+
+            QMessageBox.critical(
+                self,
+                "AUDIO ANALYSIS ERROR",
+                f"The selected audio could not be analyzed.\n\n{error}",
+            )
+
+    def show_media_report(self, title, report):
+        lines = []
+
+        for key, value in report.items():
+            display_name = key.replace("_", " ").upper()
+
+            if isinstance(value, float):
+                display_value = f"{value:.4f}"
+            else:
+                display_value = str(value)
+
+            lines.append(f"{display_name}: {display_value}")
+
+        message = QMessageBox(self)
+        message.setWindowTitle(title)
+        message.setIcon(QMessageBox.Icon.Information)
+        message.setText("\n".join(lines))
+        message.setStandardButtons(QMessageBox.StandardButton.Ok)
+        message.exec()
 
     def show_analysis_report(self, report):
         lines = [

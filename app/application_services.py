@@ -1,6 +1,8 @@
 
 from app.core.system_state import EventLevel, ModuleStatus
 from app.modules.data_analysis import DatasetAnalyzer
+from app.modules.computer_vision.analyzer import ImageAnalyzer
+from app.modules.signal_processing.analyzer import AudioAnalyzer
 from app.services.julia_bridge import JuliaBridge
 
 
@@ -58,6 +60,92 @@ class ApplicationServices:
                 EventLevel.ERROR,
                 "DATA_ANALYSIS",
                 f"Dataset analysis failed: {error}",
+            )
+
+            raise
+
+    def analyze_image(self, file_path):
+        self.system_state.set_module_status(
+            "computer_vision",
+            ModuleStatus.RUNNING,
+        )
+
+        self.system_state.add_event(
+            EventLevel.INFO,
+            "COMPUTER_VISION",
+            "Image analysis started.",
+        )
+
+        try:
+            analyzer = ImageAnalyzer(file_path)
+            report = analyzer.analyze()
+
+            self.system_state.set_module_status(
+                "computer_vision",
+                ModuleStatus.READY,
+            )
+
+            self.system_state.add_event(
+                EventLevel.INFO,
+                "COMPUTER_VISION",
+                "Image analysis completed successfully.",
+            )
+
+            return report
+
+        except Exception as error:
+            self.system_state.set_module_status(
+                "computer_vision",
+                ModuleStatus.ERROR,
+            )
+
+            self.system_state.add_event(
+                EventLevel.ERROR,
+                "COMPUTER_VISION",
+                f"Image analysis failed: {error}",
+            )
+
+            raise
+
+    def analyze_audio(self, file_path):
+        self.system_state.set_module_status(
+            "signal_processing",
+            ModuleStatus.RUNNING,
+        )
+
+        self.system_state.add_event(
+            EventLevel.INFO,
+            "SIGNAL_PROCESSING",
+            "Audio analysis started.",
+        )
+
+        try:
+            analyzer = AudioAnalyzer(file_path)
+            report = analyzer.analyze()
+
+            self.system_state.set_module_status(
+                "signal_processing",
+                ModuleStatus.READY,
+            )
+
+            self.system_state.add_event(
+                EventLevel.INFO,
+                "SIGNAL_PROCESSING",
+                "Audio analysis completed successfully.",
+            )
+
+            return report
+
+        except Exception as error:
+            self.system_state.set_module_status(
+                "signal_processing",
+                ModuleStatus.ERROR,
+            )
+
+            self.system_state.add_event(
+                EventLevel.ERROR,
+                "SIGNAL_PROCESSING",
+                f"Audio analysis failed: {error}",
             )
 
             raise
