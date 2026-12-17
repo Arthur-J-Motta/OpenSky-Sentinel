@@ -23,9 +23,7 @@ class AudioAnalyzer:
         }
 
         if self.file_path.suffix.lower() not in supported_formats:
-            raise ValueError(
-                "Unsupported audio format."
-            )
+            raise ValueError("Unsupported audio format.")
 
     def load_audio(self):
         audio, sample_rate = librosa.load(
@@ -64,6 +62,22 @@ class AudioAnalyzer:
             y=mono_audio
         )[0]
 
+        spectral_bandwidth = librosa.feature.spectral_bandwidth(
+            y=mono_audio,
+            sr=sample_rate,
+        )[0]
+
+        spectral_rolloff = librosa.feature.spectral_rolloff(
+            y=mono_audio,
+            sr=sample_rate,
+        )[0]
+
+        mfcc = librosa.feature.mfcc(
+            y=mono_audio,
+            sr=sample_rate,
+            n_mfcc=13,
+        )
+
         return {
             "file": self.file_path.name,
             "duration_seconds": float(duration),
@@ -77,4 +91,14 @@ class AudioAnalyzer:
             "zero_crossing_rate_mean": float(
                 np.mean(zero_crossing_rate)
             ),
+            "spectral_bandwidth_mean": float(
+                np.mean(spectral_bandwidth)
+            ),
+            "spectral_rolloff_mean": float(
+                np.mean(spectral_rolloff)
+            ),
+            "mfcc_mean": [
+                float(np.mean(coefficient))
+                for coefficient in mfcc
+            ],
         }

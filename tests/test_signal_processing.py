@@ -85,6 +85,49 @@ def test_audio_signal_features(tmp_path):
     assert report["zero_crossing_rate_mean"] > 0
 
 
+def test_audio_spectral_features(tmp_path):
+    audio_file = tmp_path / "sample.wav"
+
+    create_test_audio(audio_file)
+
+    analyzer = AudioAnalyzer(audio_file)
+    report = analyzer.analyze()
+
+    assert report["spectral_bandwidth_mean"] > 0
+    assert report["spectral_rolloff_mean"] > 0
+
+
+def test_audio_mfcc_features(tmp_path):
+    audio_file = tmp_path / "sample.wav"
+
+    create_test_audio(audio_file)
+
+    analyzer = AudioAnalyzer(audio_file)
+    report = analyzer.analyze()
+
+    assert "mfcc_mean" in report
+    assert len(report["mfcc_mean"]) == 13
+
+    assert all(
+        isinstance(value, float)
+        for value in report["mfcc_mean"]
+    )
+
+
+def test_audio_mfcc_values_are_finite(tmp_path):
+    audio_file = tmp_path / "sample.wav"
+
+    create_test_audio(audio_file)
+
+    analyzer = AudioAnalyzer(audio_file)
+    report = analyzer.analyze()
+
+    assert all(
+        np.isfinite(value)
+        for value in report["mfcc_mean"]
+    )
+
+
 def test_audio_file_not_found():
     with pytest.raises(FileNotFoundError):
         AudioAnalyzer("nonexistent.wav")

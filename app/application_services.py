@@ -1,4 +1,4 @@
-
+from app.core.analysis_report import AnalysisReport
 from app.core.system_state import EventLevel, ModuleStatus
 from app.modules.data_analysis import DatasetAnalyzer
 from app.modules.computer_vision.analyzer import ImageAnalyzer
@@ -34,6 +34,11 @@ class ApplicationServices:
                 self.julia_bridge.analyze_columns(numeric_values)
             )
 
+            result = AnalysisReport(
+                "dataset",
+                report,
+            ).to_dict()
+
             self.system_state.set_module_status(
                 "data_analysis",
                 ModuleStatus.READY,
@@ -45,7 +50,7 @@ class ApplicationServices:
                 "Dataset analysis completed successfully.",
             )
 
-            return report
+            return result
 
         except Exception as error:
             self.system_state.set_module_status(
@@ -77,6 +82,11 @@ class ApplicationServices:
             analyzer = ImageAnalyzer(file_path)
             report = analyzer.analyze()
 
+            result = AnalysisReport(
+                "image",
+                report,
+            ).to_dict()
+
             self.system_state.set_module_status(
                 "computer_vision",
                 ModuleStatus.READY,
@@ -88,7 +98,7 @@ class ApplicationServices:
                 "Image analysis completed successfully.",
             )
 
-            return report
+            return result
 
         except Exception as error:
             self.system_state.set_module_status(
@@ -120,6 +130,11 @@ class ApplicationServices:
             analyzer = AudioAnalyzer(file_path)
             report = analyzer.analyze()
 
+            result = AnalysisReport(
+                "audio",
+                report,
+            ).to_dict()
+
             self.system_state.set_module_status(
                 "signal_processing",
                 ModuleStatus.READY,
@@ -131,7 +146,7 @@ class ApplicationServices:
                 "Audio analysis completed successfully.",
             )
 
-            return report
+            return result
 
         except Exception as error:
             self.system_state.set_module_status(

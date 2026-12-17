@@ -1,4 +1,3 @@
-
 import cv2
 import numpy as np
 import pytest
@@ -48,6 +47,50 @@ def test_analyze_black_image_brightness(tmp_path):
 
     assert report["mean_brightness"] == 0.0
     assert report["brightness_std"] == 0.0
+
+
+def test_analyze_image_aspect_ratio(tmp_path):
+    file_path = create_test_image(tmp_path)
+
+    report = ImageAnalyzer(file_path).analyze()
+
+    assert report["aspect_ratio"] == 2.0
+
+
+def test_analyze_black_image_saturation(tmp_path):
+    file_path = create_test_image(tmp_path)
+
+    report = ImageAnalyzer(file_path).analyze()
+
+    assert report["mean_saturation"] == 0.0
+
+
+def test_analyze_image_contrast(tmp_path):
+    file_path = create_test_image(tmp_path)
+
+    report = ImageAnalyzer(file_path).analyze()
+
+    assert report["contrast"] == 0.0
+
+
+def test_analyze_image_sharpness(tmp_path):
+    file_path = create_test_image(tmp_path)
+
+    report = ImageAnalyzer(file_path).analyze()
+
+    assert report["laplacian_variance"] == 0.0
+
+
+def test_analyze_image_intensity_histogram(tmp_path):
+    file_path = create_test_image(tmp_path)
+
+    report = ImageAnalyzer(file_path).analyze()
+    histogram = report["intensity_histogram"]
+
+    assert len(histogram) == 256
+    assert sum(histogram) == 20000
+    assert histogram[0] == 20000
+    assert all(value == 0 for value in histogram[1:])
 
 
 def test_file_not_found():
