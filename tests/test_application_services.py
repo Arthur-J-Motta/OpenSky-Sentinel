@@ -1,3 +1,4 @@
+
 import pytest
 import numpy as np
 import soundfile as sf
@@ -8,19 +9,20 @@ from app.core.system_state import SystemState, ModuleStatus
 
 
 class FakeJuliaBridge:
-    def analyze_values(self, values):
+    def analyze_columns(self, columns):
         return {
-            "count": len(values),
-            "mean": sum(values) / len(values),
+            name: {
+                "count": len(values),
+                "mean": sum(values) / len(values),
+            }
+            for name, values in columns.items()
         }
 
 
 class FailingJuliaBridge:
-    def analyze_values(self, values):
+    def analyze_columns(self, columns):
         raise RuntimeError("Julia execution failed.")
 
-
-# DATA ANALYSIS TESTS
 
 def test_analyze_dataset_success(tmp_path):
     csv_file = tmp_path / "sample.csv"
@@ -39,6 +41,7 @@ def test_analyze_dataset_success(tmp_path):
     assert report["total_columns"] == 2
     assert "numerical_analysis" in report
     assert report["numerical_analysis"]["altitude"]["mean"] == 150
+    assert report["numerical_analysis"]["speed"]["mean"] == 45
 
 
 def test_analyze_dataset_records_running_status(tmp_path):
@@ -95,7 +98,6 @@ def test_analyze_dataset_invalid_file():
     )
 
 
-# COMPUTER VISION TESTS
 
 def test_analyze_image_success(tmp_path):
     image_file = tmp_path / "sample.png"
@@ -166,8 +168,6 @@ def test_analyze_image_records_events(tmp_path):
         for event in events
     )
 
-
-# SIGNAL PROCESSING TESTS
 
 def test_analyze_audio_success(tmp_path):
     audio_file = tmp_path / "sample.wav"

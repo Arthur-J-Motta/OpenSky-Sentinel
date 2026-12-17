@@ -1,4 +1,5 @@
 
+from PySide6.QtCore import QThread, Signal
 from PySide6.QtGui import QColor, QPainter, QPen, QFont
 from PySide6.QtWidgets import (
     QFrame,
@@ -16,6 +17,50 @@ from PySide6.QtWidgets import (
 GREEN = "#91C99A"
 DIM_GREEN = "#527B5B"
 DARK_GREEN = "#294532"
+
+
+class AnalysisWorker(QThread):
+    completed = Signal(str, object, str)
+
+    def __init__(self, application_services, analysis_type, file_path):
+        super().__init__()
+
+        self.application_services = application_services
+        self.analysis_type = analysis_type
+        self.file_path = file_path
+
+    def run(self):
+        try:
+            if self.analysis_type == "dataset":
+                report = self.application_services.analyze_dataset(
+                    self.file_path
+                )
+
+            elif self.analysis_type == "image":
+                report = self.application_services.analyze_image(
+                    self.file_path
+                )
+
+            elif self.analysis_type == "audio":
+                report = self.application_services.analyze_audio(
+                    self.file_path
+                )
+
+            else:
+                raise ValueError("Unknown analysis type.")
+
+            self.completed.emit(
+                self.analysis_type,
+                report,
+                "",
+            )
+
+        except Exception as error:
+            self.completed.emit(
+                self.analysis_type,
+                None,
+                str(error),
+            )
 
 
 class RadarDisplay(QWidget):
@@ -117,8 +162,12 @@ class MainWindow(QMainWindow):
 
         self.application_services = application_services
         self.system_state = system_state
+
         self.module_status_labels = {}
         self.event_labels = []
+        self.analysis_worker = None
+
+        self.analysis_buttons = []
 
         self.setWindowTitle("OPENSKY SENTINEL // MONITORING SYSTEM")
         self.setMinimumSize(1100, 720)
@@ -192,6 +241,12 @@ class MainWindow(QMainWindow):
 
             QPushButton:pressed {
                 background-color: #294532;
+            }
+
+            QPushButton:disabled {
+                color: #527B5B;
+                background-color: #09130B;
+                border: 1px solid #294532;
             }
         """)
 
@@ -308,20 +363,26 @@ class MainWindow(QMainWindow):
         radar_heading = QLabel("PRIMARY MONITORING DISPLAY")
         radar_heading.setObjectName("panelHeading")
 
-        load_dataset_button = QPushButton("LOAD BASE")
-        load_dataset_button.clicked.connect(self.load_dataset)
+        self.load_dataset_button = QPushButton("LOAD BASE")
+        self.load_dataset_button.clicked.connect(self.load_dataset)
 
-        load_image_button = QPushButton("LOAD IMAGE")
-        load_image_button.clicked.connect(self.load_image)
+        self.load_image_button = QPushButton("LOAD IMAGE")
+        self.load_image_button.clicked.connect(self.load_image)
 
-        load_audio_button = QPushButton("LOAD AUDIO")
-        load_audio_button.clicked.connect(self.load_audio)
+        self.load_audio_button = QPushButton("LOAD AUDIO")
+        self.load_audio_button.clicked.connect(self.load_audio)
+
+        self.analysis_buttons = [
+            self.load_dataset_button,
+            self.load_image_button,
+            self.load_audio_button,
+        ]
 
         top_bar.addWidget(radar_heading)
         top_bar.addStretch()
-        top_bar.addWidget(load_dataset_button)
-        top_bar.addWidget(load_image_button)
-        top_bar.addWidget(load_audio_button)
+        top_bar.addWidget(self.load_dataset_button)
+        top_bar.addWidget(self.load_image_button)
+        top_bar.addWidget(self.load_audio_button)
 
         radar_layout.addLayout(top_bar)
         radar_layout.addWidget(RadarDisplay(), 1)
@@ -373,6 +434,86 @@ class MainWindow(QMainWindow):
 
         return footer
 
+    def set_analysis_buttons_enabled(self, enabled):
+        for button in self.analysis_buttons:
+            button.setEnabled(enabled)
+
+    def start_analysis(self, analysis_type, file_path):
+        if self.analysis_worker is not None:
+            return
+
+        self.set_analysis_buttons_enabled(False)
+
+        worker = AnalysisWorker(
+            self.application_services,
+            analysis_type,
+            file_path,
+        )
+
+        self.analysis_worker = worker
+
+        worker.completed.connect(self.handle_analysis_completed)
+        worker.finished.connect(
+            lambda: self.cleanup_analysis_worker(worker)
+        )
+
+        worker.start()
+
+    def cleanup_analysis_worker(self, worker):
+        if self.analysis_worker is worker:
+            self.analysis_worker = None
+
+        worker.deleteLater()
+
+    def handle_analysis_completed(
+        self,
+        analysis_type,
+        report,
+        error_message,
+    ):
+        self.refresh_module_status()
+        self.refresh_event_log()
+
+        self.set_analysis_buttons_enabled(True)
+
+        if error_message:
+            error_titles = {
+                "dataset": "DATA ANALYSIS ERROR",
+                "image": "IMAGE ANALYSIS ERROR",
+                "audio": "AUDIO ANALYSIS ERROR",
+            }
+
+            error_names = {
+                "dataset": "dataset",
+                "image": "image",
+                "audio": "audio",
+            }
+
+            QMessageBox.critical(
+                self,
+                error_titles.get(analysis_type, "ANALYSIS ERROR"),
+                (
+                    f"The selected {error_names.get(analysis_type, 'file')} "
+                    f"could not be analyzed.\n\n{error_message}"
+                ),
+            )
+            return
+
+        if analysis_type == "dataset":
+            self.show_analysis_report(report)
+
+        elif analysis_type == "image":
+            self.show_media_report(
+                "IMAGE ANALYSIS REPORT",
+                report,
+            )
+
+        elif analysis_type == "audio":
+            self.show_media_report(
+                "AUDIO ANALYSIS REPORT",
+                report,
+            )
+
     def load_dataset(self):
         file_path, _ = QFileDialog.getOpenFileName(
             self,
@@ -384,23 +525,7 @@ class MainWindow(QMainWindow):
         if not file_path:
             return
 
-        try:
-            report = self.application_services.analyze_dataset(file_path)
-
-            self.refresh_module_status()
-            self.refresh_event_log()
-
-            self.show_analysis_report(report)
-
-        except Exception as error:
-            self.refresh_module_status()
-            self.refresh_event_log()
-
-            QMessageBox.critical(
-                self,
-                "DATA ANALYSIS ERROR",
-                f"The selected dataset could not be analyzed.\n\n{error}",
-            )
+        self.start_analysis("dataset", file_path)
 
     def load_image(self):
         file_path, _ = QFileDialog.getOpenFileName(
@@ -413,26 +538,7 @@ class MainWindow(QMainWindow):
         if not file_path:
             return
 
-        try:
-            report = self.application_services.analyze_image(file_path)
-
-            self.refresh_module_status()
-            self.refresh_event_log()
-
-            self.show_media_report(
-                "IMAGE ANALYSIS REPORT",
-                report,
-            )
-
-        except Exception as error:
-            self.refresh_module_status()
-            self.refresh_event_log()
-
-            QMessageBox.critical(
-                self,
-                "IMAGE ANALYSIS ERROR",
-                f"The selected image could not be analyzed.\n\n{error}",
-            )
+        self.start_analysis("image", file_path)
 
     def load_audio(self):
         file_path, _ = QFileDialog.getOpenFileName(
@@ -445,26 +551,7 @@ class MainWindow(QMainWindow):
         if not file_path:
             return
 
-        try:
-            report = self.application_services.analyze_audio(file_path)
-
-            self.refresh_module_status()
-            self.refresh_event_log()
-
-            self.show_media_report(
-                "AUDIO ANALYSIS REPORT",
-                report,
-            )
-
-        except Exception as error:
-            self.refresh_module_status()
-            self.refresh_event_log()
-
-            QMessageBox.critical(
-                self,
-                "AUDIO ANALYSIS ERROR",
-                f"The selected audio could not be analyzed.\n\n{error}",
-            )
+        self.start_analysis("audio", file_path)
 
     def show_media_report(self, title, report):
         lines = []
@@ -570,3 +657,18 @@ class MainWindow(QMainWindow):
                 )
             else:
                 label.setText("")
+
+    def closeEvent(self, event):
+        if (
+            self.analysis_worker is not None
+            and self.analysis_worker.isRunning()
+        ):
+            QMessageBox.warning(
+                self,
+                "ANALYSIS IN PROGRESS",
+                "Wait for the current analysis to finish before closing.",
+            )
+            event.ignore()
+            return
+
+        event.accept()

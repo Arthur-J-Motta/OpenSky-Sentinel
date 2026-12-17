@@ -20,17 +20,12 @@ class JuliaBridge:
             / "numerical_analysis.jl"
         )
 
-    def analyze_values(self, values):
+    def _execute(self, input_data, julia_code):
         if not self.julia_executable.is_file():
             raise FileNotFoundError("Julia executable not found.")
 
         if not self.module_path.is_file():
             raise FileNotFoundError("Julia module not found.")
-
-        if not values:
-            raise ValueError("The dataset cannot be empty.")
-
-        numeric_values = [float(value) for value in values]
 
         with tempfile.TemporaryDirectory() as temp_dir:
             temp_path = Path(temp_dir)
@@ -39,7 +34,7 @@ class JuliaBridge:
             output_path = temp_path / "output.json"
 
             input_path.write_text(
-                json.dumps(numeric_values),
+                json.dumps(input_data),
                 encoding="utf-8",
             )
 
@@ -52,8 +47,7 @@ using JSON
 input_path = raw"{input_path}"
 output_path = raw"{output_path}"
 
-values = Float64.(JSON.parsefile(input_path))
-results = analyze_values(values)
+{julia_code}
 
 open(output_path, "w") do file
     JSON.print(file, results)
@@ -85,3 +79,50 @@ end
             return json.loads(
                 output_path.read_text(encoding="utf-8")
             )
+
+    def analyze_values(self, values):
+        if not values:
+            raise ValueError("The dataset cannot be empty.")
+
+        numeric_values = [float(value) for value in values]
+
+        return self._execute(
+            numeric_values,
+            """
+values = Float64.(JSON.parsefile(input_path))
+results = analyze_values(values)
+""",
+        )
+
+    def analyze_columns(self, columns):
+        if not isinstance(columns, dict):
+            raise TypeError("Columns must be provided as a dictionary.")
+
+        if not columns:
+            return {}
+
+        numeric_columns = {}
+
+        for column_name, values in columns.items():
+            if not values:
+                raise ValueError(
+                    f"Column '{column_name}' cannot be empty."
+                )
+
+            numeric_columns[column_name] = [
+                float(value) for value in values
+            ]
+
+        return self._execute(
+            numeric_columns,
+            """
+input_columns = JSON.parsefile(input_path)
+
+columns = Dict{String, Vector{Float64}}(
+    name => Float64.(values)
+    for (name, values) in input_columns
+)
+
+results = analyze_columns(columns)
+""",
+        )

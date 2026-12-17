@@ -30,12 +30,9 @@ class ApplicationServices:
                 analyzer.analyze_with_numeric_values()
             )
 
-            report["numerical_analysis"] = {}
-
-            for column_name, values in numeric_values.items():
-                report["numerical_analysis"][column_name] = (
-                    self.julia_bridge.analyze_values(values)
-                )
+            report["numerical_analysis"] = (
+                self.julia_bridge.analyze_columns(numeric_values)
+            )
 
             self.system_state.set_module_status(
                 "data_analysis",
