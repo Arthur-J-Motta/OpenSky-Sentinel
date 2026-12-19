@@ -24,6 +24,23 @@ class FailingJuliaBridge:
         raise RuntimeError("Julia execution failed.")
 
 
+class FakeOllamaService:
+    def __init__(self, response="AI interpretation completed."):
+        self.response = response
+        self.last_prompt = None
+        self.last_system_prompt = None
+
+    def generate_response(self, prompt, system_prompt=None):
+        self.last_prompt = prompt
+        self.last_system_prompt = system_prompt
+        return self.response
+
+
+class FailingOllamaService:
+    def generate_response(self, prompt, system_prompt=None):
+        raise ConnectionError("Ollama unavailable.")
+
+
 def test_analyze_dataset_success(tmp_path):
     csv_file = tmp_path / "sample.csv"
     csv_file.write_text(
@@ -96,7 +113,6 @@ def test_analyze_dataset_invalid_file():
         system_state.get_module_status("data_analysis")
         == ModuleStatus.ERROR
     )
-
 
 
 def test_analyze_image_success(tmp_path):
@@ -252,5 +268,75 @@ def test_analyze_audio_records_events(tmp_path):
 
     assert any(
         event.message == "Audio analysis completed successfully."
+        for event in events
+    )
+
+
+def test_generate_ai_insights_success():
+    system_state = SystemState()
+    services = ApplicationServices(system_state)
+
+    fake_ollama = FakeOllamaService()
+    services.ollama_service = fake_ollama
+
+    report = {
+        "source_type": "dataset",
+        "total_rows": 5,
+        "total_columns": 2,
+    }
+
+    result = services.generate_ai_insights(report)
+
+    assert result == "AI interpretation completed."
+    assert "total_rows" in fake_ollama.last_prompt
+    assert fake_ollama.last_system_prompt is not None
+
+    events = system_state.get_events()
+
+    assert any(
+        event.message == "AI interpretation completed successfully."
+        for event in events
+    )
+
+
+def test_generate_ai_insights_invalid_report():
+    system_state = SystemState()
+    services = ApplicationServices(system_state)
+
+    with pytest.raises(TypeError):
+        services.generate_ai_insights("invalid report")
+
+
+def test_generate_ai_insights_unsupported_type():
+    system_state = SystemState()
+    services = ApplicationServices(system_state)
+
+    report = {
+        "source_type": "unknown",
+    }
+
+    with pytest.raises(ValueError):
+        services.generate_ai_insights(report)
+
+
+def test_generate_ai_insights_connection_failure():
+    system_state = SystemState()
+    services = ApplicationServices(system_state)
+    services.ollama_service = FailingOllamaService()
+
+    report = {
+        "source_type": "image",
+        "width": 640,
+        "height": 480,
+    }
+
+    with pytest.raises(ConnectionError):
+        services.generate_ai_insights(report)
+
+    events = system_state.get_events()
+
+    assert any(
+        event.level.value == "WARNING"
+        and "AI interpretation failed" in event.message
         for event in events
     )

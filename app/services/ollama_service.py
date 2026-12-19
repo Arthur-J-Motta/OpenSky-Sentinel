@@ -1,4 +1,3 @@
-
 import json
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
@@ -10,10 +9,21 @@ class OllamaService:
         model="gemma4:e2b",
         base_url="http://localhost:11434",
         timeout=120,
+        keep_alive="10m",
+        num_predict=450,
+        num_ctx=4096,
+        temperature=0.2,
     ):
         self.model = model
         self.base_url = base_url.rstrip("/")
         self.timeout = timeout
+        self.keep_alive = keep_alive
+
+        self.options = {
+            "num_predict": num_predict,
+            "num_ctx": num_ctx,
+            "temperature": temperature,
+        }
 
     def is_available(self):
         try:
@@ -49,6 +59,8 @@ class OllamaService:
             "model": self.model,
             "messages": messages,
             "stream": False,
+            "keep_alive": self.keep_alive,
+            "options": self.options,
         }
 
         request = Request(

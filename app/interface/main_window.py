@@ -2,6 +2,9 @@
 from PySide6.QtCore import QThread, Signal
 from PySide6.QtGui import QColor, QPainter, QPen, QFont
 from PySide6.QtWidgets import (
+    QApplication,
+    QDialog,
+    QTextEdit,
     QFrame,
     QHBoxLayout,
     QLabel,
@@ -22,28 +25,40 @@ DARK_GREEN = "#294532"
 class AnalysisWorker(QThread):
     completed = Signal(str, object, str)
 
-    def __init__(self, application_services, analysis_type, file_path):
+    def __init__(
+        self,
+        application_services,
+        analysis_type,
+        file_path=None,
+        report=None,
+    ):
         super().__init__()
 
         self.application_services = application_services
         self.analysis_type = analysis_type
         self.file_path = file_path
+        self.report = report
 
     def run(self):
         try:
             if self.analysis_type == "dataset":
-                report = self.application_services.analyze_dataset(
+                result = self.application_services.analyze_dataset(
                     self.file_path
                 )
 
             elif self.analysis_type == "image":
-                report = self.application_services.analyze_image(
+                result = self.application_services.analyze_image(
                     self.file_path
                 )
 
             elif self.analysis_type == "audio":
-                report = self.application_services.analyze_audio(
+                result = self.application_services.analyze_audio(
                     self.file_path
+                )
+
+            elif self.analysis_type == "ai_insights":
+                result = self.application_services.generate_ai_insights(
+                    self.report
                 )
 
             else:
@@ -51,7 +66,7 @@ class AnalysisWorker(QThread):
 
             self.completed.emit(
                 self.analysis_type,
-                report,
+                result,
                 "",
             )
 
@@ -156,6 +171,94 @@ class DataPanel(QFrame):
         layout.addStretch()
 
 
+
+
+class AIResultDialog(QDialog):
+    def __init__(self, insights, parent=None):
+        super().__init__(parent)
+
+        self.setWindowTitle("OPENSKY SENTINEL // AI INTERPRETATION")
+        self.setMinimumSize(600, 420)
+        self.resize(780, 620)
+
+        self.setStyleSheet("""
+            QDialog {
+                background-color: #071009;
+                color: #91C99A;
+            }
+
+            QLabel {
+                color: #A6D5AC;
+                font-family: "DejaVu Sans Mono", monospace;
+                font-weight: bold;
+                font-size: 11px;
+            }
+
+            QTextEdit {
+                background-color: #09130B;
+                color: #A6D5AC;
+                border: 1px solid #294532;
+                padding: 12px;
+                font-family: "DejaVu Sans Mono", monospace;
+                font-size: 10px;
+                selection-background-color: #294532;
+            }
+
+            QPushButton {
+                background-color: #102417;
+                color: #A6D5AC;
+                border: 1px solid #527B5B;
+                padding: 9px 16px;
+                font-weight: bold;
+                font-size: 9px;
+            }
+
+            QPushButton:hover {
+                background-color: #1B3824;
+                border: 1px solid #91C99A;
+            }
+        """)
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(16, 14, 16, 14)
+        layout.setSpacing(10)
+
+        heading = QLabel("GEMMA // ANALYTICAL INTERPRETATION")
+        layout.addWidget(heading)
+
+        separator = QFrame()
+        separator.setFrameShape(QFrame.Shape.HLine)
+        separator.setObjectName("separator")
+        layout.addWidget(separator)
+
+        self.editor = QTextEdit()
+        self.editor.setReadOnly(True)
+        self.editor.setPlainText(str(insights))
+        self.editor.setLineWrapMode(
+            QTextEdit.LineWrapMode.WidgetWidth
+        )
+
+        layout.addWidget(self.editor, 1)
+
+        buttons_layout = QHBoxLayout()
+
+        copy_button = QPushButton("COPY REPORT")
+        copy_button.clicked.connect(self.copy_report)
+
+        close_button = QPushButton("CLOSE")
+        close_button.clicked.connect(self.accept)
+
+        buttons_layout.addStretch()
+        buttons_layout.addWidget(copy_button)
+        buttons_layout.addWidget(close_button)
+
+        layout.addLayout(buttons_layout)
+
+    def copy_report(self):
+        QApplication.clipboard().setText(
+            self.editor.toPlainText()
+        )
+
 class MainWindow(QMainWindow):
     def __init__(self, application_services, system_state):
         super().__init__()
@@ -168,6 +271,7 @@ class MainWindow(QMainWindow):
         self.analysis_worker = None
 
         self.analysis_buttons = []
+        self.last_analysis_report = None
 
         self.setWindowTitle("OPENSKY SENTINEL // MONITORING SYSTEM")
         self.setMinimumSize(1100, 720)
@@ -372,6 +476,10 @@ class MainWindow(QMainWindow):
         self.load_audio_button = QPushButton("LOAD AUDIO")
         self.load_audio_button.clicked.connect(self.load_audio)
 
+        self.ai_button = QPushButton("AI INTERPRETATION")
+        self.ai_button.setEnabled(False)
+        self.ai_button.clicked.connect(self.start_ai_interpretation)
+
         self.analysis_buttons = [
             self.load_dataset_button,
             self.load_image_button,
@@ -383,6 +491,7 @@ class MainWindow(QMainWindow):
         top_bar.addWidget(self.load_dataset_button)
         top_bar.addWidget(self.load_image_button)
         top_bar.addWidget(self.load_audio_button)
+        top_bar.addWidget(self.ai_button)
 
         radar_layout.addLayout(top_bar)
         radar_layout.addWidget(RadarDisplay(), 1)
@@ -438,7 +547,16 @@ class MainWindow(QMainWindow):
         for button in self.analysis_buttons:
             button.setEnabled(enabled)
 
-    def start_analysis(self, analysis_type, file_path):
+        self.ai_button.setEnabled(
+            enabled and self.last_analysis_report is not None
+        )
+
+    def start_analysis(
+        self,
+        analysis_type,
+        file_path=None,
+        report=None,
+    ):
         if self.analysis_worker is not None:
             return
 
@@ -448,6 +566,7 @@ class MainWindow(QMainWindow):
             self.application_services,
             analysis_type,
             file_path,
+            report,
         )
 
         self.analysis_worker = worker
@@ -458,6 +577,20 @@ class MainWindow(QMainWindow):
         )
 
         worker.start()
+
+    def start_ai_interpretation(self):
+        if self.last_analysis_report is None:
+            QMessageBox.warning(
+                self,
+                "NO ANALYSIS REPORT",
+                "Load and analyze a file before requesting AI interpretation.",
+            )
+            return
+
+        self.start_analysis(
+            "ai_insights",
+            report=self.last_analysis_report,
+        )
 
     def cleanup_analysis_worker(self, worker):
         if self.analysis_worker is worker:
@@ -474,45 +607,56 @@ class MainWindow(QMainWindow):
         self.refresh_module_status()
         self.refresh_event_log()
 
-        self.set_analysis_buttons_enabled(True)
-
         if error_message:
+            self.set_analysis_buttons_enabled(True)
+
             error_titles = {
                 "dataset": "DATA ANALYSIS ERROR",
                 "image": "IMAGE ANALYSIS ERROR",
                 "audio": "AUDIO ANALYSIS ERROR",
+                "ai_insights": "AI INTERPRETATION ERROR",
             }
 
             error_names = {
                 "dataset": "dataset",
                 "image": "image",
                 "audio": "audio",
+                "ai_insights": "AI interpretation",
             }
 
             QMessageBox.critical(
                 self,
                 error_titles.get(analysis_type, "ANALYSIS ERROR"),
                 (
-                    f"The selected {error_names.get(analysis_type, 'file')} "
-                    f"could not be analyzed.\n\n{error_message}"
+                    f"The {error_names.get(analysis_type, 'operation')} "
+                    f"could not be completed.\n\n{error_message}"
                 ),
             )
             return
 
-        if analysis_type == "dataset":
-            self.show_analysis_report(report)
+        if analysis_type in ("dataset", "image", "audio"):
+            self.last_analysis_report = report
 
-        elif analysis_type == "image":
-            self.show_media_report(
-                "IMAGE ANALYSIS REPORT",
-                report,
-            )
+            self.set_analysis_buttons_enabled(True)
 
-        elif analysis_type == "audio":
-            self.show_media_report(
-                "AUDIO ANALYSIS REPORT",
-                report,
-            )
+            if analysis_type == "dataset":
+                self.show_analysis_report(report)
+
+            elif analysis_type == "image":
+                self.show_media_report(
+                    "IMAGE ANALYSIS REPORT",
+                    report,
+                )
+
+            elif analysis_type == "audio":
+                self.show_media_report(
+                    "AUDIO ANALYSIS REPORT",
+                    report,
+                )
+
+        elif analysis_type == "ai_insights":
+            self.set_analysis_buttons_enabled(True)
+            self.show_ai_insights(report)
 
     def load_dataset(self):
         file_path, _ = QFileDialog.getOpenFileName(
@@ -552,6 +696,10 @@ class MainWindow(QMainWindow):
             return
 
         self.start_analysis("audio", file_path)
+
+    def show_ai_insights(self, insights):
+        dialog = AIResultDialog(insights, self)
+        dialog.exec()
 
     def show_media_report(self, title, report):
         lines = []
