@@ -1,4 +1,3 @@
-
 from PySide6.QtCore import QThread, Signal
 from PySide6.QtGui import QColor, QPainter, QPen, QFont
 from PySide6.QtWidgets import (
@@ -63,6 +62,14 @@ class AnalysisWorker(QThread):
 
             else:
                 raise ValueError("Unknown analysis type.")
+
+            if self.analysis_type == "ai_insights":
+                if not isinstance(result, str) or not result.strip():
+                    raise RuntimeError(
+                        "The AI service returned an empty interpretation. "
+                        "No report was generated."
+                    )
+                result = result.strip()
 
             self.completed.emit(
                 self.analysis_type,
@@ -171,8 +178,6 @@ class DataPanel(QFrame):
         layout.addStretch()
 
 
-
-
 class AIResultDialog(QDialog):
     def __init__(self, insights, parent=None):
         super().__init__(parent)
@@ -233,10 +238,19 @@ class AIResultDialog(QDialog):
 
         self.editor = QTextEdit()
         self.editor.setReadOnly(True)
-        self.editor.setPlainText(str(insights))
         self.editor.setLineWrapMode(
             QTextEdit.LineWrapMode.WidgetWidth
         )
+
+        if isinstance(insights, str) and insights.strip():
+            self.editor.setPlainText(insights.strip())
+        else:
+            self.editor.setPlainText(
+                "NO AI INTERPRETATION AVAILABLE.\n\n"
+                "The AI service did not return any text. "
+                "Run the interpretation again and check the application "
+                "event log if the problem persists."
+            )
 
         layout.addWidget(self.editor, 1)
 
@@ -258,6 +272,7 @@ class AIResultDialog(QDialog):
         QApplication.clipboard().setText(
             self.editor.toPlainText()
         )
+
 
 class MainWindow(QMainWindow):
     def __init__(self, application_services, system_state):
@@ -698,7 +713,20 @@ class MainWindow(QMainWindow):
         self.start_analysis("audio", file_path)
 
     def show_ai_insights(self, insights):
-        dialog = AIResultDialog(insights, self)
+        if not isinstance(insights, str) or not insights.strip():
+            QMessageBox.warning(
+                self,
+                "EMPTY AI INTERPRETATION",
+                (
+                    "The AI service completed without returning a usable "
+                    "interpretation. No empty report will be displayed.\n\n"
+                    "Try again. If the problem persists, check the Ollama "
+                    "service and the application event log."
+                ),
+            )
+            return
+
+        dialog = AIResultDialog(insights.strip(), self)
         dialog.exec()
 
     def show_media_report(self, title, report):
@@ -820,3 +848,4 @@ class MainWindow(QMainWindow):
             return
 
         event.accept()
+        
