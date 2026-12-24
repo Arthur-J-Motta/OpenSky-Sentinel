@@ -1,3 +1,4 @@
+
 import json
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
@@ -13,11 +14,13 @@ class OllamaService:
         num_predict=450,
         num_ctx=4096,
         temperature=0.2,
+        think=False,
     ):
         self.model = model
         self.base_url = base_url.rstrip("/")
         self.timeout = timeout
         self.keep_alive = keep_alive
+        self.think = think
 
         self.options = {
             "num_predict": num_predict,
@@ -59,6 +62,7 @@ class OllamaService:
             "model": self.model,
             "messages": messages,
             "stream": False,
+            "think": self.think,
             "keep_alive": self.keep_alive,
             "options": self.options,
         }
