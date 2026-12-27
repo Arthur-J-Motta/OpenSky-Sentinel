@@ -1,5 +1,7 @@
-from PySide6.QtCore import QThread, Signal
-from PySide6.QtGui import QColor, QPainter, QPen, QFont
+import numpy as np
+
+from PySide6.QtCore import QThread, Signal, Qt
+from PySide6.QtGui import QColor, QPainter, QPen, QFont, QImage, QPixmap
 from PySide6.QtWidgets import (
     QApplication,
     QDialog,
@@ -14,6 +16,8 @@ from PySide6.QtWidgets import (
     QFileDialog,
     QMessageBox,
 )
+
+from app.services.live_capture import LiveCaptureController
 
 
 GREEN = "#91C99A"
@@ -44,22 +48,18 @@ class AnalysisWorker(QThread):
                 result = self.application_services.analyze_dataset(
                     self.file_path
                 )
-
             elif self.analysis_type == "image":
                 result = self.application_services.analyze_image(
                     self.file_path
                 )
-
             elif self.analysis_type == "audio":
                 result = self.application_services.analyze_audio(
                     self.file_path
                 )
-
             elif self.analysis_type == "ai_insights":
                 result = self.application_services.generate_ai_insights(
                     self.report
                 )
-
             else:
                 raise ValueError("Unknown analysis type.")
 
@@ -71,11 +71,7 @@ class AnalysisWorker(QThread):
                     )
                 result = result.strip()
 
-            self.completed.emit(
-                self.analysis_type,
-                result,
-                "",
-            )
+            self.completed.emit(self.analysis_type, result, "")
 
         except Exception as error:
             self.completed.emit(
@@ -88,7 +84,7 @@ class AnalysisWorker(QThread):
 class RadarDisplay(QWidget):
     def __init__(self):
         super().__init__()
-        self.setMinimumSize(420, 420)
+        self.setMinimumSize(300, 300)
 
     def paintEvent(self, event):
         import math
@@ -147,7 +143,7 @@ class RadarDisplay(QWidget):
         painter.drawText(
             int(cx - radius),
             int(cy + radius + 45),
-            "ILLUSTRATIVE DISPLAY // NO LIVE SENSOR DATA",
+            "ILLUSTRATIVE DISPLAY // NOT A RADAR SENSOR",
         )
 
 
@@ -288,6 +284,8 @@ class MainWindow(QMainWindow):
         self.analysis_buttons = []
         self.last_analysis_report = None
 
+        self.capture_controller = None
+
         self.setWindowTitle("OPENSKY SENTINEL // MONITORING SYSTEM")
         self.setMinimumSize(1100, 720)
 
@@ -342,6 +340,13 @@ class MainWindow(QMainWindow):
             QLabel#log {
                 color: #82A88A;
                 font-size: 9px;
+            }
+
+            QLabel#cameraPreview {
+                background-color: #030805;
+                color: #527B5B;
+                border: 1px solid #294532;
+                font-size: 10px;
             }
 
             QPushButton {
@@ -433,7 +438,7 @@ class MainWindow(QMainWindow):
             "SYSTEM: OPENSKY",
             "MODE: LOCAL",
             "ENVIRONMENT: RESEARCH",
-            "SENSORS: 00",
+            "INPUTS: 02",
             "",
             "MODULE STATUS",
             "----------------",
@@ -470,12 +475,12 @@ class MainWindow(QMainWindow):
 
         left_panel = self.create_left_panel()
 
-        radar_panel = QFrame()
-        radar_panel.setObjectName("dataPanel")
+        monitoring_panel = QFrame()
+        monitoring_panel.setObjectName("dataPanel")
 
-        radar_layout = QVBoxLayout(radar_panel)
-        radar_layout.setContentsMargins(12, 10, 12, 10)
-        radar_layout.setSpacing(8)
+        monitoring_layout = QVBoxLayout(monitoring_panel)
+        monitoring_layout.setContentsMargins(12, 10, 12, 10)
+        monitoring_layout.setSpacing(8)
 
         top_bar = QHBoxLayout()
 
@@ -508,8 +513,62 @@ class MainWindow(QMainWindow):
         top_bar.addWidget(self.load_audio_button)
         top_bar.addWidget(self.ai_button)
 
-        radar_layout.addLayout(top_bar)
-        radar_layout.addWidget(RadarDisplay(), 1)
+        monitoring_layout.addLayout(top_bar)
+
+        self.radar_display = RadarDisplay()
+        monitoring_layout.addWidget(self.radar_display, 3)
+
+        camera_heading = QLabel("LOCAL CAMERA FEED // LIVE PREVIEW")
+        camera_heading.setObjectName("panelHeading")
+        monitoring_layout.addWidget(camera_heading)
+
+        self.camera_preview = QLabel(
+            "CAMERA INACTIVE\n\n"
+            "Start capture to display the local camera feed."
+        )
+        self.camera_preview.setObjectName("cameraPreview")
+        self.camera_preview.setAlignment(
+            Qt.AlignmentFlag.AlignCenter
+        )
+        self.camera_preview.setMinimumHeight(180)
+        self.camera_preview.setMinimumWidth(300)
+        self.camera_preview.setScaledContents(False)
+        monitoring_layout.addWidget(self.camera_preview, 2)
+
+        capture_bar = QHBoxLayout()
+
+        self.start_capture_button = QPushButton("START CAPTURE")
+        self.start_capture_button.clicked.connect(
+            self.start_live_capture
+        )
+
+        self.stop_capture_button = QPushButton("STOP CAPTURE")
+        self.stop_capture_button.setEnabled(False)
+        self.stop_capture_button.clicked.connect(
+            self.stop_live_capture
+        )
+
+        self.camera_status_label = QLabel("CAMERA: STANDBY")
+        self.camera_status_label.setObjectName("status")
+
+        self.microphone_status_label = QLabel(
+            "MICROPHONE: STANDBY"
+        )
+        self.microphone_status_label.setObjectName("status")
+
+        capture_bar.addWidget(self.start_capture_button)
+        capture_bar.addWidget(self.stop_capture_button)
+        capture_bar.addStretch()
+        capture_bar.addWidget(self.camera_status_label)
+        capture_bar.addWidget(self.microphone_status_label)
+
+        monitoring_layout.addLayout(capture_bar)
+
+        self.audio_metrics_label = QLabel(
+            "AUDIO RMS: --    PEAK: --"
+        )
+        self.audio_metrics_label.setObjectName("dim")
+        monitoring_layout.addWidget(self.audio_metrics_label)
 
         right_panel = DataPanel(
             "SYSTEM TELEMETRY",
@@ -518,22 +577,22 @@ class MainWindow(QMainWindow):
                 "----------------",
                 "APPLICATION: ACTIVE",
                 "CONNECTION: LOCAL",
-                "SENSOR INPUT: FILE",
+                "SENSOR INPUT: LOCAL DEVICES",
                 "",
                 "DATA PROCESSING",
                 "----------------",
-                "INPUT: USER SELECTED FILE",
+                "INPUT: USER SELECTED FILES",
                 "OUTPUT: ANALYSIS REPORT",
                 "",
                 "OBSERVATION",
                 "----------------",
-                "NO LIVE SENSOR DATA",
+                "NO AUTOMATIC RECORDING",
             ],
         )
         right_panel.setFixedWidth(190)
 
         layout.addWidget(left_panel)
-        layout.addWidget(radar_panel, 1)
+        layout.addWidget(monitoring_panel, 1)
         layout.addWidget(right_panel)
 
         return layout
@@ -557,6 +616,131 @@ class MainWindow(QMainWindow):
             self.event_labels.append(label)
 
         return footer
+
+    def start_live_capture(self):
+        if self.capture_controller is not None:
+            return
+
+        controller = LiveCaptureController(parent=self)
+        self.capture_controller = controller
+
+        controller.camera_frame_received.connect(
+            self.update_camera_preview
+        )
+        controller.audio_metrics_received.connect(
+            self.update_audio_metrics
+        )
+        controller.status_changed.connect(
+            self.handle_capture_status
+        )
+        controller.capture_error.connect(
+            self.handle_capture_error
+        )
+
+        self.start_capture_button.setEnabled(False)
+        self.camera_status_label.setText("CAMERA: STARTING")
+        self.microphone_status_label.setText(
+            "MICROPHONE: STARTING"
+        )
+        self.camera_preview.setText(
+            "WAITING FOR CAMERA FRAME..."
+        )
+
+        controller.start()
+
+        if controller.active:
+            self.stop_capture_button.setEnabled(True)
+        else:
+            self.start_capture_button.setEnabled(True)
+            self.stop_capture_button.setEnabled(False)
+
+    def stop_live_capture(self):
+        controller = self.capture_controller
+
+        if controller is None:
+            return
+
+        self.stop_capture_button.setEnabled(False)
+        controller.stop()
+
+        self.capture_controller = None
+
+        self.start_capture_button.setEnabled(True)
+        self.camera_status_label.setText("CAMERA: STANDBY")
+        self.microphone_status_label.setText(
+            "MICROPHONE: STANDBY"
+        )
+        self.audio_metrics_label.setText(
+            "AUDIO RMS: --    PEAK: --"
+        )
+        self.camera_preview.setPixmap(QPixmap())
+        self.camera_preview.setText(
+            "CAMERA INACTIVE\n\n"
+            "Start capture to display the local camera feed."
+        )
+
+        controller.deleteLater()
+
+    def update_camera_preview(self, frame):
+        if frame is None or not isinstance(frame, np.ndarray):
+            return
+
+        height, width, channels = frame.shape
+
+        if channels != 3:
+            return
+
+        image = QImage(
+            frame.data,
+            width,
+            height,
+            frame.strides[0],
+            QImage.Format.Format_RGB888,
+        ).copy()
+
+        pixmap = QPixmap.fromImage(image)
+
+        scaled = pixmap.scaled(
+            self.camera_preview.size(),
+            Qt.AspectRatioMode.KeepAspectRatio,
+            Qt.TransformationMode.SmoothTransformation,
+        )
+
+        self.camera_preview.setPixmap(scaled)
+        self.camera_status_label.setText("CAMERA: ACTIVE")
+
+    def update_audio_metrics(self, rms, peak, byte_count):
+        self.microphone_status_label.setText(
+            "MICROPHONE: ACTIVE"
+        )
+
+        self.audio_metrics_label.setText(
+            f"AUDIO RMS: {rms:.4f}    "
+            f"PEAK: {peak:.4f}    "
+            f"BUFFER: {byte_count} BYTES"
+        )
+
+    def handle_capture_status(self, status):
+        if status == "CAPTURE ACTIVE":
+            self.microphone_status_label.setText(
+                "MICROPHONE: ACTIVE"
+            )
+        elif status == "CAPTURE STOPPED":
+            self.microphone_status_label.setText(
+                "MICROPHONE: STANDBY"
+            )
+
+    def handle_capture_error(self, message):
+        self.stop_live_capture()
+
+        QMessageBox.warning(
+            self,
+            "LIVE CAPTURE ERROR",
+            (
+                "The local capture could not continue.\n\n"
+                f"{message}"
+            ),
+        )
 
     def set_analysis_buttons_enabled(self, enabled):
         for button in self.analysis_buttons:
@@ -651,23 +835,14 @@ class MainWindow(QMainWindow):
 
         if analysis_type in ("dataset", "image", "audio"):
             self.last_analysis_report = report
-
             self.set_analysis_buttons_enabled(True)
 
             if analysis_type == "dataset":
                 self.show_analysis_report(report)
-
             elif analysis_type == "image":
-                self.show_media_report(
-                    "IMAGE ANALYSIS REPORT",
-                    report,
-                )
-
+                self.show_media_report("IMAGE ANALYSIS REPORT", report)
             elif analysis_type == "audio":
-                self.show_media_report(
-                    "AUDIO ANALYSIS REPORT",
-                    report,
-                )
+                self.show_media_report("AUDIO ANALYSIS REPORT", report)
 
         elif analysis_type == "ai_insights":
             self.set_analysis_buttons_enabled(True)
@@ -681,10 +856,8 @@ class MainWindow(QMainWindow):
             "CSV files (*.csv)",
         )
 
-        if not file_path:
-            return
-
-        self.start_analysis("dataset", file_path)
+        if file_path:
+            self.start_analysis("dataset", file_path)
 
     def load_image(self):
         file_path, _ = QFileDialog.getOpenFileName(
@@ -694,10 +867,8 @@ class MainWindow(QMainWindow):
             "Image files (*.png *.jpg *.jpeg *.bmp *.tiff *.webp)",
         )
 
-        if not file_path:
-            return
-
-        self.start_analysis("image", file_path)
+        if file_path:
+            self.start_analysis("image", file_path)
 
     def load_audio(self):
         file_path, _ = QFileDialog.getOpenFileName(
@@ -707,10 +878,8 @@ class MainWindow(QMainWindow):
             "Audio files (*.wav *.mp3 *.flac *.ogg *.m4a)",
         )
 
-        if not file_path:
-            return
-
-        self.start_analysis("audio", file_path)
+        if file_path:
+            self.start_analysis("audio", file_path)
 
     def show_ai_insights(self, insights):
         if not isinstance(insights, str) or not insights.strip():
@@ -769,15 +938,9 @@ class MainWindow(QMainWindow):
                 lines.append(
                     f"NUMERIC VALUES: {details['numeric_count']}"
                 )
-                lines.append(
-                    f"MINIMUM: {details['minimum']:.2f}"
-                )
-                lines.append(
-                    f"MAXIMUM: {details['maximum']:.2f}"
-                )
-                lines.append(
-                    f"MEAN: {details['mean']:.2f}"
-                )
+                lines.append(f"MINIMUM: {details['minimum']:.2f}")
+                lines.append(f"MAXIMUM: {details['maximum']:.2f}")
+                lines.append(f"MEAN: {details['mean']:.2f}")
             else:
                 lines.append("TYPE: NON-NUMERIC")
 
@@ -847,5 +1010,7 @@ class MainWindow(QMainWindow):
             event.ignore()
             return
 
+        if self.capture_controller is not None:
+            self.stop_live_capture()
+
         event.accept()
-        
